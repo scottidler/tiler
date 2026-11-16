@@ -37,7 +37,7 @@ Answered: Wayland forbids moving another app's window from outside gnome-shell, 
 
 ## Cross-repo
 
-- `scottidler/tab-switcher` will add `ActivateByTitlePrefix` / `ActivateApp` to this repo's extension later instead of shipping its own. Keep the extension's bus name generic: `org.scottidler.WindowControl`.
+- `scottidler/tab-switcher` no longer adds methods here: it uses the installed `activate-window-by-title@lucaswerkmeister.de` extension (Scott, 2026-11-15).
 
 ## Suggested skills
 
