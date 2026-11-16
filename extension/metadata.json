@@ -1,0 +1,12 @@
+{
+  "uuid": "window-control@scottidler",
+  "name": "Window Control",
+  "description": "Reports the active workspace's windows and moves one to a rect on request, over D-Bus (org.scottidler.WindowControl). The actuator for the tiler CLI; holds no policy.",
+  "shell-version": [
+    "50"
+  ],
+  "session-modes": [
+    "user"
+  ],
+  "url": "https://github.com/scottidler/tiler"
+}

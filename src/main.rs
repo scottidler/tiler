@@ -1,8 +1,9 @@
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
 use eyre::{Result, bail};
 use std::io::IsTerminal;
 use tiler::config::Config;
 use tiler::grid::Area;
+use tiler::install;
 use tiler::output::{Format, render};
 
 #[derive(Parser)]
@@ -23,11 +24,25 @@ enum Command {
         #[arg(long, value_enum, ignore_case = true)]
         format: Option<Format>,
     },
+    /// Install tiler's pieces into the desktop session
+    #[command(group(ArgGroup::new("what").required(true).multiple(true)))]
+    Install {
+        /// Write the window-control@scottidler shell extension embedded in this binary
+        #[arg(long, group = "what")]
+        extension: bool,
+    },
 }
 
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Rects { work_area, format } => rects(work_area, format),
+        Command::Install { extension } => {
+            if extension {
+                let dir = install::install_extension(&install::default_extensions_base()?)?;
+                print!("{}", install::next_steps(&dir));
+            }
+            Ok(())
+        }
     }
 }
 

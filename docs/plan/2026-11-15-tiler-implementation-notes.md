@@ -43,3 +43,33 @@ Design doc: `docs/plan/2026-11-15-tiler.md`
 
 ### Open questions
 - None.
+
+## Phase 2: Shell extension
+
+### Design decisions
+- Deferred reply via `PlaceWindowAsync([id, x, y, w, h], invocation)`, replying later with `invocation.return_value(new GLib.Variant('(siiii)', ...))`. Where: `extension/extension.js:PlaceWindowAsync`. Why: installed GJS `_handleMethodCall` (`/usr/lib/x86_64-linux-gnu/libgjs.so.0`) prefers a sync `this[methodName]` and only falls back to `this[`${methodName}Async`](parameters.deepUnpack(), invocation, fdList)`, so the extension must define no sync `PlaceWindow`. `src/install.rs` test `extension_exposes_the_bus_names_and_methods` fails if one appears. The `register_object` fallback in the doc is not needed.
+- Sync methods return plain JS values and GJS packs them by the out signature (`_handleDBusReply`): `GetWorkArea` returns `[x, y, w, h]`, `GetWindows` a string.
+- Meta API names checked against the installed typelib (`/usr/lib/x86_64-linux-gnu/mutter-18/Meta-18.typelib`, probed with gjs): `get_stable_sequence`, `get_maximize_flags`/`set_maximize_flags`/`set_unmaximize_flags`, `is_fullscreen`, `move_frame`, `move_resize_frame`, `located_on_workspace`, `Display.get_tab_list`/`get_primary_monitor`/`get_n_monitors`, the `minimized` property (there is no `is_minimized()`), and the `unmanaging` signal.
+- `maximized` in `GetWindows` = `get_maximize_flags() === BOTH`, the literal meaning. The herdr window in QA is vertically maximized only, so it reports `false`. Where: `extension/extension.js:GetWindows`.
+- Move sequence is Tactile's GNOME 49+ branch with `maximize=true` hardcoded (Scott's live setting): unmaximize BOTH if any flag, `move_resize_frame`, then set/clear HORIZONTAL and VERTICAL by Tactile's own "inside some monitor's work area and spans it on that axis" test (`spansWorkArea`, ported from `isEntireWorkAreaWidth`/`Height`).
+- Retry loop: 20 ms `GLib.timeout_add`. Each tick first checks fullscreen/minimized (stop with that status), then the frame rect (`ok` on equality), then `tick >= 5` or the 250 ms monotonic deadline (`no-fit`), else moves: odd ticks `move_frame`, even ticks `move_resize_frame`, as Tactile alternates. So at most 4 retry moves and the 5th tick decides, matching Tactile's `attempts >= 5` cut.
+- `gone` mid-loop is driven by the window's `unmanaging` signal (connected per pending op, disconnected in teardown) rather than a per-tick lookup, so the caller is answered the moment the window goes. A stale or unknown id at call time is `gone` with a zero rect.
+- Fullscreen/minimized at call time reply immediately with the current rect and make no state change.
+- Pending ops live in a `Map` keyed by window id; a new `PlaceWindow` for the same id finishes the old op with `superseded` first. `_finish` replies before it removes the source and disconnects the signal, so `disable` answers `disabled` to every pending call before tearing down sources (doc wording), then unowns the name and unexports.
+- `PlaceWindow` with `w < 1` or `h < 1` returns `org.freedesktop.DBus.Error.InvalidArgs`. Rust already validates rects; this keeps a hand-run `gdbus call` from handing Mutter a degenerate size.
+- `tiler install --extension` writes to `dirs::data_dir()/gnome-shell/extensions/window-control@scottidler/`, i.e. `$XDG_DATA_HOME`, falling back to `~/.local/share`. Where: `src/install.rs:default_extensions_base`. Why: that is where gnome-shell itself looks (user data dir), and it lets the CLI integration test point `XDG_DATA_HOME` at a tempdir.
+- `install` takes a required clap `ArgGroup` so a bare `tiler install` is an error, and Phase 4's `--keys` joins the same group.
+- JS static check: `node --input-type=module --check < extension/extension.js` in the `lint` task. It parses the file as an ES module (as gnome-shell loads it) without resolving `gi://`/`resource://` imports. Verified to fail on an injected syntax error. `ubuntu-latest` (the shared rust-ci runner) ships node.
+- Skew guard: `src/install.rs:extension_get_windows_emits_every_window_field` serializes a `matcher::Window` and asserts every key appears as a quoted key in `extension.js`, so a renamed field fails `cargo test` instead of Phase 3's `deny_unknown_fields` parse at runtime. Verified to fail by renaming `'fullscreen'`.
+
+### Deviations
+- None from the spec's behavior. Install base is `$XDG_DATA_HOME/gnome-shell/extensions`, not a literal `~/.local/share/...`; they are the same path when `XDG_DATA_HOME` is unset (it is unset on ripr), and it is the path gnome-shell reads. Same effect, correct seam.
+- Live success criteria are pending Scott's re-login and NOT verified: `gdbus introspect` listing the three methods, `GetWindows` returning a `"wm-class":"firefox"` entry, and `PlaceWindow` with the W rect on a Firefox id returning `('ok', <W rect>)`. The agent did not install into the live session, enable the extension, or log out. The Phase 0d live `SleepAsync` proof is subsumed by the `PlaceWindow` criterion.
+
+### Tradeoffs
+- `unmanaging` signal vs per-tick `findWindow` lookup for `gone`: the signal answers immediately and costs one connect/disconnect per op; a lookup would walk every window actor 20 times a second.
+- `node --check` vs `gjs`: gjs would execute the module and fail on `resource:///org/gnome/shell/...` imports outside gnome-shell; node parses only. Node does not check GJS API names, so those were checked against the typelib once by hand (above).
+- Text-search tests over `extension.js` vs a headless gnome-shell harness: the doc rules the harness out; the string guards catch the two skews that would otherwise surface only after a re-login (field names, a shadowing sync method).
+
+### Open questions
+- None.
