@@ -145,3 +145,18 @@ Supersedes the Phase 3 claim "so no test touches the live desktop": that was fal
 
 ### Open questions
 - None. The deferred gsettings partial-failure orphans are recorded in the design doc's Resolved Decisions.
+
+## Release fix: surviving mutants
+### Design decisions
+- Unit tests kill the pure-logic mutants: `Config::rects` at exactly 1x1 and with a zero-width or zero-height tile on its own, `normalize_accelerator` for every modifier alias plus whitespace in the key, `Config::load_from` on a directory (a read error that is not NotFound), `Report::summary` with distinct counts, `binding_path` with letters, `-` and `_`, and `raw_failure` with `TimedOut` against another io kind — `src/config.rs`, `src/keys.rs`, `src/bus.rs` test modules.
+- The `gsettings` adapter is tested through the real binary with a fake `gsettings` first on `PATH` that logs each call's argv and prints canned output. Assertions are on the exact recorded calls, the stdout summary, and the loud errors for a failing or unparseable `gsettings` — `tests/cli.rs`.
+- `extension_installed`, `SessionBus::windows` and `finish` are tested against a private `dbus-daemon` (own config, own socket, killed on drop) hosting an in-test stand-in for the extension service, plus a fake `gnome-extensions` that records its args and exits 0 or 1. The live session bus, dconf and desktop notifications are never reached — `tests/cli.rs`.
+
+### Deviations
+- None.
+
+### Tradeoffs
+- A private `dbus-daemon` per bus test vs trait-faking `SessionBus`: the survivors are in the zbus adapter itself, so only a real bus exercises them. The cost is that `dbus-daemon` must be installed to run `otto ci`.
+
+### Open questions
+- None.

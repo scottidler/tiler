@@ -507,4 +507,63 @@ mod tests {
     fn config_default_path_ends_in_tiler_yml() {
         assert!(default_path().unwrap().ends_with("tiler/tiler.yml"));
     }
+
+    const ONE_TILE: &str = "grid:\n  cols: [1]\n  rows: [1]\n  gap: 0\ntiles:\n  Q: [[0, 0]]\nlayout: []\nkeys: {}\n";
+
+    #[test]
+    fn config_rects_accepts_exactly_one_pixel_work_area_and_tile() {
+        let config = Config::parse(ONE_TILE).expect("single-tile config parses");
+        let rects = config
+            .rects(&Area::new(0, 0, 1, 1))
+            .expect("1x1 is the smallest valid area");
+        assert_eq!(rects["Q"], Area::new(0, 0, 1, 1));
+        assert!(config.rects(&Area::new(0, 0, 1, 0)).is_err());
+        assert!(config.rects(&Area::new(0, 0, 0, 1)).is_err());
+    }
+
+    #[test]
+    fn config_rects_rejects_a_zero_width_or_zero_height_tile_alone() {
+        // 3 columns across 2 px leaves a zero-width tile in a tall area; 2 rows across 1 px
+        // leaves a zero-height tile in a wide one. Each dimension is checked independently.
+        for (wa, needle) in [(Area::new(0, 0, 2, 2128), "0x"), (Area::new(0, 0, 3840, 1), "x0")] {
+            let msg = format!("{:#}", good().rects(&wa).unwrap_err());
+            assert!(msg.contains("smaller than 1x1") && msg.contains(needle), "{msg}");
+        }
+    }
+
+    #[test]
+    fn config_load_from_a_directory_is_a_read_error_not_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let msg = format!("{:#}", Config::load_from(dir.path()).unwrap_err());
+        assert!(msg.contains("reading config"), "{msg}");
+        assert!(!msg.contains("config not found"), "{msg}");
+    }
+
+    #[test]
+    fn normalize_accelerator_knows_every_modifier_alias() {
+        let same = |a: &str, b: &str| assert_eq!(normalize_accelerator(a).unwrap(), normalize_accelerator(b).unwrap());
+        same("<Alt>x", "<Mod1>x");
+        same("<Super>x", "<Mod4>x");
+        for modifier in ["Alt", "Shift", "Meta", "Hyper"] {
+            assert!(normalize_accelerator(&format!("<{modifier}>x")).is_ok(), "{modifier}");
+        }
+        // Each canonical modifier is distinct: a lone difference changes the accelerator.
+        let all: Vec<String> = ["Alt", "Shift", "Meta", "Hyper", "Super", "Control"]
+            .iter()
+            .map(|m| normalize_accelerator(&format!("<{m}>x")).unwrap())
+            .collect();
+        let unique: std::collections::BTreeSet<_> = all.iter().collect();
+        assert_eq!(unique.len(), all.len(), "{all:?}");
+        assert_ne!(
+            normalize_accelerator("<Super>w").unwrap(),
+            normalize_accelerator("<Super><Shift>w").unwrap()
+        );
+    }
+
+    #[test]
+    fn normalize_accelerator_rejects_whitespace_inside_the_key() {
+        assert!(normalize_accelerator("<Super>a b").is_err());
+        assert!(normalize_accelerator("<Super>a<b").is_err());
+        assert!(normalize_accelerator("<Super>").is_err());
+    }
 }

@@ -385,4 +385,28 @@ mod tests {
         let bindings = desired_bindings(&seven(), Path::new("/opt/my tools/tiler")).unwrap();
         assert_eq!(bindings[0].command, "'/opt/my tools/tiler' tile -- Q");
     }
+
+    #[test]
+    fn summary_reports_each_count_in_its_own_slot() {
+        let report = Report {
+            added: vec!["a".into()],
+            kept: vec!["b".into(), "c".into()],
+            removed: vec!["d".into(), "e".into(), "f".into()],
+        };
+        assert_eq!(report.summary(), "keybindings: 1 added, 2 unchanged, 3 removed\n");
+    }
+
+    #[test]
+    fn binding_path_accepts_letters_digits_dash_and_underscore() {
+        for name in ["QA", "a-b", "a_b", "x1", "9", "-", "_"] {
+            let path = binding_path(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                path.ends_with(&format!("tiler-{}/", name.to_ascii_lowercase())),
+                "{path}"
+            );
+        }
+        for name in ["", "a b", "a.b", "a/b"] {
+            assert!(binding_path(name).is_err(), "{name:?}");
+        }
+    }
 }

@@ -374,4 +374,20 @@ mod tests {
         assert!(to_i32(i64::from(i32::MAX) + 1, "x").is_err());
         assert_eq!(to_i32(-5, "x").unwrap(), -5);
     }
+
+    fn io_error(kind: std::io::ErrorKind) -> zbus::Error {
+        zbus::Error::InputOutput(std::sync::Arc::new(std::io::Error::new(kind, "x")))
+    }
+
+    #[test]
+    fn raw_failure_maps_only_an_io_timeout_to_timed_out() {
+        assert_eq!(
+            raw_failure(&io_error(std::io::ErrorKind::TimedOut)),
+            RawFailure::TimedOut
+        );
+        assert!(matches!(
+            raw_failure(&io_error(std::io::ErrorKind::BrokenPipe)),
+            RawFailure::Other(_)
+        ));
+    }
 }
