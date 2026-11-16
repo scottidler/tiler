@@ -97,7 +97,7 @@ pub fn desired_bindings(config: &Config, exe: &Path) -> Result<Vec<Binding>> {
             (format!("{exe} layout"), "tiler: layout".to_string())
         } else {
             (
-                format!("{exe} tile {}", shell_quote(name)),
+                format!("{exe} tile -- {}", shell_quote(name)),
                 format!("tiler: tile {name}"),
             )
         };
@@ -286,7 +286,7 @@ mod tests {
         let path = format!("{PATH_PREFIX}tiler-q/");
         let get = |k: &str| fake.entries[&(path.clone(), k.to_string())].clone();
         assert_eq!(get("name"), "tiler: tile Q");
-        assert_eq!(get("command"), "/home/me/.cargo/bin/tiler tile Q");
+        assert_eq!(get("command"), "/home/me/.cargo/bin/tiler tile -- Q");
         assert_eq!(get("binding"), "<Super><Control>q");
         let layout = format!("{PATH_PREFIX}tiler-layout/");
         assert_eq!(
@@ -383,6 +383,6 @@ mod tests {
     #[test]
     fn exe_path_with_spaces_is_quoted() {
         let bindings = desired_bindings(&seven(), Path::new("/opt/my tools/tiler")).unwrap();
-        assert_eq!(bindings[0].command, "'/opt/my tools/tiler' tile Q");
+        assert_eq!(bindings[0].command, "'/opt/my tools/tiler' tile -- Q");
     }
 }

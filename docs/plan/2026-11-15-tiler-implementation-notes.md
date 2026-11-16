@@ -124,3 +124,24 @@ Design doc: `docs/plan/2026-11-15-tiler.md`
 ### Open questions
 - Live success criteria PENDING Scott, NOT verified (the agent wrote no gsettings/dconf key): after `tiler install --keys`, `gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings` contains the 7 `tiler-*` paths plus every prior path; removing `Q` from config and re-running leaves 6; after `tiler uninstall --keys` (config moved aside) the value equals the pre-install value byte for byte. Record the before/after strings when run. Acceptance items still pending the live run: the `uninstall --keys` equality item, and the Phase 2/3 live items above.
 - Tactile retirement (`gnome-extensions disable tactile@lundal.io`) is Scott's action after living with tiler; not touched.
+
+## Audit round 1 fixes
+
+Supersedes the Phase 3 claim "so no test touches the live desktop": that was false. The `tiler()` helper in `tests/cli.rs` set only `XDG_CONFIG_HOME`, so two deliberately failing tests inherited the real session bus and `PATH` and sent real notifications on every `cargo test`. Fixed below. The Phase 3 open question "should `layout` with zero matches be an error" is answered: no, exit 0 (see the design doc's Resolved Decisions).
+
+### Design decisions
+- `notify::notify_args` is now `-- tiler <message>` so a message starting with `-` is not parsed as an option (real `notify-send` printed `Unknown option --work-area` before) — `src/notify.rs`.
+- `main` uses `Cli::try_parse()`; `exit_for_usage_error` prints clap's error as clap would, notifies only when `error.use_stderr()` and stderr is not a TTY (so `--help`/`--version` never notify), and keeps clap's exit code (2 usage, 0 help/version) — `src/main.rs`.
+- Tile names starting with `-` are rejected at config load (`tiles.-W: ...`), and `keys::desired_bindings` emits `tile -- <NAME>`, so the command is safe even if validation is ever relaxed — `src/config.rs:validate_tiles`, `src/keys.rs`.
+- `tests/cli.rs` has one launcher, `launch`, giving every invocation a dead `DBUS_SESSION_BUS_ADDRESS`, a fake `notify-send` first on `PATH` that records its args, and temp `HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. `tiler()` and `tiler_on_dead_bus` delegate to it; `install()` also gets the dead bus and fake `PATH`.
+- Grid arithmetic is checked throughout `src/grid.rs`; `Area::subarea`, `subarea_ignore_gaps`, `shrink`, `combine_with`, `is_within` and `tile_rect` now return `Result`. Errors name the work area or the grid weights, never `grid.gap` unless the gap shrink itself overflows. `Config::rects` wraps with `tiles.<name>: computing the rect`.
+
+### Deviations
+- The design doc's grid math is not specified at signature level; changing the Area methods to return `Result` is the correct seam for loud overflow errors (same effect, correct seam).
+
+### Tradeoffs
+- `Result`-returning Area methods vs saturating arithmetic: saturating would silently produce wrong rects; a loud error matches fail-closed.
+- Both reject-at-load and `--` in the generated command vs only one: each alone covers the case, together the command stays safe even if validation changes; the cost is one extra token in the keybinding command.
+
+### Open questions
+- None. The deferred gsettings partial-failure orphans are recorded in the design doc's Resolved Decisions.

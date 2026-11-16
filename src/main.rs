@@ -63,17 +63,35 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse().command) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return exit_for_usage_error(error),
+    };
+    match run(cli.command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let message = format!("{error:#}");
-            eprintln!("tiler: {message}");
-            if !std::io::stderr().is_terminal() {
-                notify::send(&message);
-            }
+            report(&format!("{error:#}"));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Print `tiler: <message>` to stderr and, when stderr is not a TTY, to the desktop too.
+fn report(message: &str) {
+    eprintln!("tiler: {message}");
+    if !std::io::stderr().is_terminal() {
+        notify::send(message);
+    }
+}
+
+/// Print clap's error as clap would and keep its exit code. Only real usage errors notify;
+/// `--help` and `--version` are not errors.
+fn exit_for_usage_error(error: clap::Error) -> ExitCode {
+    let _ = error.print();
+    if error.use_stderr() && !std::io::stderr().is_terminal() {
+        notify::send(error.render().to_string().trim());
+    }
+    ExitCode::from(error.exit_code() as u8)
 }
 
 fn run(command: Command) -> Result<()> {

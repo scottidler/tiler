@@ -4,7 +4,7 @@ use std::process::Command;
 
 /// The `notify-send` argv (after the program name) for an error message.
 pub fn notify_args(message: &str) -> Vec<String> {
-    vec!["tiler".to_string(), message.to_string()]
+    vec!["--".to_string(), "tiler".to_string(), message.to_string()]
 }
 
 /// Best effort: a missing `notify-send` is reported on stderr and never replaces the real error.
@@ -19,7 +19,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notify_args_are_title_then_message() {
-        assert_eq!(notify_args("boom"), ["tiler", "boom"]);
+    fn notify_args_end_options_then_title_then_message() {
+        assert_eq!(notify_args("boom"), ["--", "tiler", "boom"]);
+        assert_eq!(notify_args("--work-area: bad"), ["--", "tiler", "--work-area: bad"]);
     }
 }

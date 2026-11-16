@@ -105,6 +105,9 @@ impl Config {
             if name == LAYOUT_KEY {
                 bail!("tiles.{name}: `{LAYOUT_KEY}` is reserved for the keys entry that applies the layout");
             }
+            if name.starts_with('-') {
+                bail!("tiles.{name}: a tile name must not start with `-` (it would parse as a command-line flag)");
+            }
             if cells.is_empty() {
                 bail!("tiles.{name}: must have at least one cell");
             }
@@ -197,7 +200,8 @@ impl Config {
         let mut rects = IndexMap::new();
         for name in self.tiles.keys() {
             let cells = self.tile_cells(name).expect("tile name came from the map");
-            let rect = tile_rect(work_area, &layout, &cells);
+            let rect =
+                tile_rect(work_area, &layout, &cells).wrap_err_with(|| format!("tiles.{name}: computing the rect"))?;
             if rect.w < 1 || rect.h < 1 {
                 bail!(
                     "tiles.{name}: rect {}x{} is smaller than 1x1 (is grid.gap too large?)",
@@ -205,7 +209,7 @@ impl Config {
                     rect.h
                 );
             }
-            if !rect.is_within(work_area) {
+            if !rect.is_within(work_area)? {
                 bail!(
                     "tiles.{name}: rect {},{},{},{} lies outside the work area",
                     rect.x,
@@ -374,6 +378,11 @@ mod tests {
     fn config_rejects_cell_outside_grid() {
         rejects("  D: [[2, 1]]", "  D: [[3, 1]]", "tiles.D[0]");
         rejects("  D: [[2, 1]]", "  D: [[2, -1]]", "tiles.D[0]");
+    }
+
+    #[test]
+    fn config_rejects_tile_name_starting_with_dash() {
+        rejects("  D: [[2, 1]]", "  D: [[2, 1]]\n  -W: [[1, 1]]", "tiles.-W");
     }
 
     #[test]
