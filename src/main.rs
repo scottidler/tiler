@@ -1,12 +1,14 @@
 use clap::{ArgGroup, Parser, Subcommand};
-use eyre::Result;
+use eyre::{Result, WrapErr};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use tiler::bus::{SessionBus, WindowControl};
 use tiler::commands::{self, Outcome};
 use tiler::config::Config;
 use tiler::grid::Area;
+use tiler::gsettings::Gsettings;
 use tiler::install;
+use tiler::keys;
 use tiler::notify;
 use tiler::output::{Format, render};
 
@@ -47,6 +49,16 @@ enum Command {
         /// Write the window-control@scottidler shell extension embedded in this binary
         #[arg(long, group = "what")]
         extension: bool,
+        /// Add one `tiler-<name>` GNOME custom keybinding per `keys` entry; drop stale `tiler-*` ones
+        #[arg(long, group = "what")]
+        keys: bool,
+    },
+    /// Remove tiler's pieces from the desktop session
+    #[command(group(ArgGroup::new("what").required(true).multiple(true)))]
+    Uninstall {
+        /// Remove every `tiler-*` GNOME custom keybinding (reads no config)
+        #[arg(long, group = "what")]
+        keys: bool,
     },
 }
 
@@ -80,10 +92,22 @@ fn run(command: Command) -> Result<()> {
             print_formatted(&windows, format)
         }
         Command::Rects { work_area, format } => rects(work_area, format),
-        Command::Install { extension } => {
+        Command::Install { extension, keys } => {
             if extension {
                 let dir = install::install_extension(&install::default_extensions_base()?)?;
                 print!("{}", install::next_steps(&dir));
+            }
+            if keys {
+                let config = Config::load()?;
+                let exe = std::env::current_exe().wrap_err("locating the tiler binary for the keybinding commands")?;
+                let desired = keys::desired_bindings(&config, &exe)?;
+                print!("{}", keys::install(&mut Gsettings, &desired)?.summary());
+            }
+            Ok(())
+        }
+        Command::Uninstall { keys } => {
+            if keys {
+                print!("{}", keys::uninstall(&mut Gsettings)?.summary());
             }
             Ok(())
         }

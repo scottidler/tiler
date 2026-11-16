@@ -178,3 +178,17 @@ fn install_without_a_target_flag_fails() {
     assert!(!out.status.success());
     assert!(!data.path().join("gnome-shell").exists());
 }
+
+#[test]
+fn uninstall_without_a_target_flag_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(!tiler(dir.path(), &["uninstall"]).status.success());
+}
+
+#[test]
+fn install_keys_with_missing_config_fails_before_any_gsettings_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tiler(dir.path(), &["install", "--keys"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("~/.config/tiler/tiler.yml"));
+}

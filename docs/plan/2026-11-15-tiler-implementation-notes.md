@@ -101,3 +101,26 @@ Design doc: `docs/plan/2026-11-15-tiler.md`
 - Live criteria are PENDING Scott's re-login and NOT verified: `tiler tile W` with Firefox focused, then `tiler windows --format json` rect equal to `tiler rects --format json` W; `tiler layout` with the 5 home windows giving 5 `ok` lines at their tile rects; MRU through the real shortcut (Firefox A then B, layout key: B in W, A in E); `tiler tile W` with the extension disabled giving the "installed but not enabled" message.
 - Observed now (extension not installed on this host, read-only call): `tiler windows` with stderr piped printed `tiler: window-control extension not installed; run `tiler install --extension`` and exited 1. `gnome-extensions info window-control@scottidler` exits 2 ("doesn't exist"). The piped stderr also fired a real `notify-send`. The "installed but not enabled" branch is covered only by unit test until the live run.
 - Should `layout` with zero matching windows be an error instead of a silent exit 0?
+
+## Phase 4: Keys + retire Tactile
+
+### Design decisions
+- Port plus adapter: `KeySettings` trait (`custom_keybindings`, `set_custom_keybindings`, `set_entry`, `reset_entry`) in `src/keys.rs`; `src/gsettings.rs:Gsettings` is the only code that spawns `gsettings`. Install/uninstall take `&mut dyn KeySettings` and are unit-tested against an in-memory fake modelling 24 non-tiler paths.
+- `gsettings` CLI adapter rather than dconf: the relocatable schema (`schema:path`) addressing is first-class there, and it is what the doc's success criteria print. Entry keys are written with `gsettings set` and removed with `gsettings reset`.
+- Name mapping: `tiler-` + ASCII-lowercased key name (`QA` -> `tiler-qa`, `layout` -> `tiler-layout`). Characters outside `[a-z0-9_-]` after lowercasing, or two names mapping to one path (`Q` and `q`), are loud errors. Where: `src/keys.rs:binding_path`, `desired_bindings`.
+- Ordering: install writes entry keys first, then the list (gsd never sees a path with no entry); removal rewrites the list first, then resets keys. The list is written only if it changed. Existing paths keep their position, new `tiler-*` paths append.
+- Byte-for-byte restore: the adapter prints lists with `format_string_list` (`['a', 'b']`, `@as []` when empty), the same shape `gsettings get` prints; the fake's `printed()` uses it, and tests assert pre-install string == post-uninstall string (also from an empty prior list).
+- Command is the `current_exe()` path plus `tile <NAME>` / `layout`, shell-quoted only when it contains characters outside a safe set. Binding is the accelerator as written in config (not the normalized form). Display name is `tiler: tile Q` / `tiler: layout`.
+- `install` and new `uninstall` each use a required clap `ArgGroup`; `uninstall` never calls `Config::load`, so a missing or broken config cannot block it.
+- CLI tests cover only paths that cannot reach live gsettings (`uninstall` with no flag; `install --keys` with a missing config fails before any gsettings call).
+
+### Deviations
+- None.
+
+### Tradeoffs
+- `reset` per key (3 spawns per stale path) vs `reset-recursively`: the latter needs the relocatable schema path too and resets keys tiler never set; per-key reset stays inside what tiler wrote.
+- No end-to-end test of the `gsettings` adapter: it would write live dconf. The pure text helpers (`format_string_list`, `parse_string_list`, `quote`) are tested; the spawn wrapper is not.
+
+### Open questions
+- Live success criteria PENDING Scott, NOT verified (the agent wrote no gsettings/dconf key): after `tiler install --keys`, `gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings` contains the 7 `tiler-*` paths plus every prior path; removing `Q` from config and re-running leaves 6; after `tiler uninstall --keys` (config moved aside) the value equals the pre-install value byte for byte. Record the before/after strings when run. Acceptance items still pending the live run: the `uninstall --keys` equality item, and the Phase 2/3 live items above.
+- Tactile retirement (`gnome-extensions disable tactile@lundal.io`) is Scott's action after living with tiler; not touched.
