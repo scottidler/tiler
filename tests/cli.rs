@@ -58,11 +58,81 @@ fn rects_rejects_zero_work_area() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--work-area"));
 }
 
+/// A session bus address that cannot connect, so no test ever reaches the live desktop.
+const DEAD_BUS: &str = "unix:path=/nonexistent/tiler-test-bus";
+
+fn tiler_on_dead_bus(config_home: &std::path::Path, path: Option<&std::path::Path>, args: &[&str]) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tiler"));
+    cmd.env("XDG_CONFIG_HOME", config_home)
+        .env("DBUS_SESSION_BUS_ADDRESS", DEAD_BUS)
+        .args(args);
+    if let Some(path) = path {
+        cmd.env("PATH", path);
+    }
+    cmd.output().unwrap()
+}
+
 #[test]
-fn rects_without_work_area_fails_loudly() {
+fn rects_without_work_area_asks_the_extension_and_fails_loudly_without_a_bus() {
     let home = home_with_config(EXAMPLE);
-    let out = tiler(home.path(), &["rects"]);
-    assert!(!out.status.success());
+    let out = tiler_on_dead_bus(home.path(), None, &["rects"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("session bus"));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn tile_unknown_name_exits_1_listing_known_tiles_before_touching_the_bus() {
+    let home = home_with_config(EXAMPLE);
+    let out = tiler_on_dead_bus(home.path(), None, &["tile", "Z"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("unknown tile `Z`") && stderr.contains("Q, W, E, A, S, D, QA, WE"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn windows_and_layout_fail_loudly_without_a_bus() {
+    let home = home_with_config(EXAMPLE);
+    for args in [&["windows"][..], &["layout"][..]] {
+        let out = tiler_on_dead_bus(home.path(), None, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("session bus"));
+    }
+}
+
+#[test]
+fn non_tty_errors_also_go_to_notify_send() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home_with_config(EXAMPLE);
+    let bin = tempfile::tempdir().unwrap();
+    let log = bin.path().join("notified");
+    let script = bin.path().join("notify-send");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nprintf '%s|%s' \"$1\" \"$2\" > {}\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = tiler_on_dead_bus(home.path(), Some(bin.path()), &["tile", "Z"]);
+    assert_eq!(out.status.code(), Some(1));
+    let notified = std::fs::read_to_string(&log).expect("notify-send was run");
+    assert!(notified.starts_with("tiler|unknown tile `Z`"), "{notified}");
+}
+
+#[test]
+fn missing_notify_send_does_not_mask_the_real_error() {
+    let home = home_with_config(EXAMPLE);
+    let empty = tempfile::tempdir().unwrap();
+    let out = tiler_on_dead_bus(home.path(), Some(empty.path()), &["tile", "Z"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("unknown tile `Z`") && stderr.contains("could not run notify-send"),
+        "{stderr}"
+    );
 }
 
 /// Runs `tiler install ...` with HOME and XDG_DATA_HOME in a tempdir and cwd elsewhere,

@@ -73,3 +73,31 @@ Design doc: `docs/plan/2026-11-15-tiler.md`
 
 ### Open questions
 - None.
+
+## Phase 3: Commands
+
+### Design decisions
+- Port plus adapter: `WindowControl` trait (`work_area`, `windows`, `place`) in `src/bus.rs`; `SessionBus` is the only zbus code. `tile`/`layout` in `src/commands.rs` take `&dyn WindowControl` and return an `Outcome` (data); `src/main.rs` prints and sets the exit code. Every path is unit-tested with a fake port.
+- Error mapping is a pure function: `bus::classify(method, RawFailure, extension_installed)`. zbus errors are reduced to `RawFailure` (`Named`/`TimedOut`/`BadSignature`/`Other`) first, so mapping is tested without building zbus messages. `gnome-extensions info window-control@scottidler` runs only for `ServiceUnknown`. If that probe cannot run at all, the error says the install state is unknown instead of guessing "not installed".
+- zbus 6 returns error replies named in `zbus::fdo::Error` (ServiceUnknown, UnknownMethod, InvalidArgs, NoReply) as `Error::FDO`, not `MethodError` (see the `call_method` docs). `bus::raw_failure` handles both. Matching only `MethodError` would have silently skipped the not-installed/not-enabled messages.
+- 2 s timeout is `Builder::method_timeout(CLIENT_TIMEOUT)` on the connection; it surfaces as `Error::InputOutput(TimedOut)`.
+- `InvalidArgs` from the extension (it returns it for `w`/`h` < 1) maps to "out of date", same as `UnknownMethod`; a reply-signature mismatch likewise.
+- An unknown `PlaceWindow` status string is kept as `Status::Unknown(text)` and is never `ok`, so a newer extension fails loudly.
+- `tile` checks the tile name (`commands::check_tile_name`) in `main` before connecting, so an unknown name never needs the bus. An integration test caught the first version connecting first. Order inside `tile`: name, work area + rect validation, windows, focused, fullscreen/minimized, place.
+- Placement line is tab-separated: `tile`, `wm-class`, `title`, `status`. A bus error on one placement prints `error: <message>` as the status and the run continues. `tile` prints the same single line. The failing exit lists every non-`ok` placement with its status and final rect.
+- `layout` with no matching windows prints nothing and exits 0. The doc is silent; each rule already tolerates fewer matches than tiles.
+- `windows` and `rects` share `print_formatted` (Phase 1 `Format::resolve`). `rects` without `--work-area` loads config, then asks the bus. The Phase 1 "required until D-Bus lands" error is gone, and its CLI test is inverted by name: `rects_without_work_area_asks_the_extension_and_fails_loudly_without_a_bus`.
+- `main` prints `tiler: <message>` to stderr and, when stderr is not a TTY, also runs `notify-send tiler <message>`. A missing `notify-send` is reported on stderr and never replaces the real error. CLI tests point `DBUS_SESSION_BUS_ADDRESS` at a dead socket and put a fake `notify-send` on `PATH`, so no test touches the live desktop.
+
+### Deviations
+- zbus 6.3 has no blocking API (the README says to drive it with `zbus::block_on`). The adapter uses the async `Connection` under `zbus::block_on`. Default features kept. Same effect, correct seam.
+- The out-of-date message reads `extension out of date (<method>); run ...` instead of the doc's bare `extension out of date; run ...`, so the failing method is named.
+
+### Tradeoffs
+- `RawFailure` indirection vs matching `zbus::Error` directly: the one small conversion fn is untested, but all mapping policy is.
+- One `SessionBus` per process vs a connection per call: each command makes at most 2 + N calls, so one connection.
+
+### Open questions
+- Live criteria are PENDING Scott's re-login and NOT verified: `tiler tile W` with Firefox focused, then `tiler windows --format json` rect equal to `tiler rects --format json` W; `tiler layout` with the 5 home windows giving 5 `ok` lines at their tile rects; MRU through the real shortcut (Firefox A then B, layout key: B in W, A in E); `tiler tile W` with the extension disabled giving the "installed but not enabled" message.
+- Observed now (extension not installed on this host, read-only call): `tiler windows` with stderr piped printed `tiler: window-control extension not installed; run `tiler install --extension`` and exited 1. `gnome-extensions info window-control@scottidler` exits 2 ("doesn't exist"). The piped stderr also fired a real `notify-send`. The "installed but not enabled" branch is covered only by unit test until the live run.
+- Should `layout` with zero matching windows be an error instead of a silent exit 0?
