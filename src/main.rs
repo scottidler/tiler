@@ -13,7 +13,7 @@ use tiler::notify;
 use tiler::output::{Format, render};
 
 #[derive(Parser)]
-#[command(name = "tiler", version, about = "Tile windows into a Q W E / A S D grid")]
+#[command(name = "tiler", version = env!("BUILD_VERSION"), about = "Tile windows into a Q W E / A S D grid")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
