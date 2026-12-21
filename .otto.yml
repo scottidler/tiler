@@ -9,7 +9,7 @@ tasks:
   lint:
     help: "Run whitespace linting and syntax-check the shell extension"
     bash: |
-      whitespace -r
+      whitespace -r --check
       # gnome-shell loads extension.js as an ES module; parse it as one. Imports are not resolved.
       node --input-type=module --check < extension/extension.js
 
